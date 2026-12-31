@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "moduleResolution": "node16",
+    "module": "node16",
+    "target": "esnext",
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "sourceMap": false,
+    "noImplicitAny": false,
+    "strict": true,
+    "declaration": true,
+    "noEmit": true,
+    "lib": ["esnext", "dom"],
+    "types": ["node"]
+  },
+  "exclude": ["node_modules", "dist/"]
+}
