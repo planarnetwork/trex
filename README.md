@@ -167,9 +167,9 @@ queries after 05:00 with a journey or none in either:
 Where T-REX has fewer trains, CSA has fewer legs: it counts a footpath as a leg like a train. CSA
 also gives one journey for each destination, where T-REX returns one for each number of trains.
 
-Between midnight and 05:00 (`--night`) the two also agree on all 3067 queries. With the trains of the
-day before included as well (`--night --previous-day`), 183 of them arrive earlier than CSA's, which
-does not use those trains.
+Between midnight and 05:00 (`--night`) every arrival is the same too, over 3067 queries, 238 of them
+with fewer trains. With the trains of the day before included as well (`--night --previous-day`), 183
+of them arrive earlier than CSA's, which does not use those trains.
 
 ## Performance
 
