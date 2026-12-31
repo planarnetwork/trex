@@ -8,6 +8,9 @@ import { TargetSearch } from "./TargetSearch.js";
 import { earliestTrip, PICK_UP, type Timetable } from "./Timetable.js";
 import { packTarget } from "./Transfers.js";
 
+/** Stations in one order however they are listed, so that a tie between journeys goes the same way. */
+const inOrder = (stations: number[]) => [...stations].sort((a, b) => a - b);
+
 /** A boarding's key for sorting is its departure above its number, so this exceeds the number of boardings. */
 const BOARDINGS = 2 ** 24;
 
@@ -49,6 +52,8 @@ export class TrexAlgorithm {
 
   /** The journeys from the stations `origins` to `destinations` leaving at or after `time`, by ascending trips. */
   public departAfter(origins: number[], destinations: number[], time: number): Result[] {
+    origins = inOrder(origins);
+    destinations = inOrder(destinations);
     this.start(origins, destinations);
     this.collectEarliest(time);
 
@@ -73,6 +78,8 @@ export class TrexAlgorithm {
    * query on what the groups before it have scanned and found.
    */
   public range(origins: number[], destinations: number[], from: number, to: number): (Result & { departure: number })[] {
+    origins = inOrder(origins);
+    destinations = inOrder(destinations);
     this.start(origins, destinations);
     this.collectBetween(from, to);
 
@@ -101,14 +108,12 @@ export class TrexAlgorithm {
   }
 
   private start(origins: number[], destinations: number[]): void {
-    // in one order however they are listed, so that a tie between journeys goes the same way
-    this.origins = [...origins].sort((a, b) => a - b);
-    destinations = [...destinations].sort((a, b) => a - b);
+    this.origins = origins;
     this.results = [];
     this.reached.clear();
     this.bestWithin.fill(NEVER);
     this.targets.aimAt(destinations);
-    this.queue.between(this.origins, destinations);
+    this.queue.between(origins, destinations);
     this.boardingTrip.length = this.boardingPosition.length = this.boardingDeparture.length = 0;
   }
 
