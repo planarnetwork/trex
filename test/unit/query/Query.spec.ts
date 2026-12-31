@@ -71,6 +71,17 @@ describe("DepartAfterQuery", () => {
     expect(departAfter.plan(["A", "B"], ["C"], TUESDAY, 500).map(legsOf)).toEqual([["walk:B-S", "1:S-C"]]);
   });
 
+  it("walks to the same one of two destinations as near, however they are listed", async () => {
+    const { departAfter } = await queries({
+      trips: [trip("1", [st("A", 1000), st("B", 2000), st("C", 2100)])],
+      transfers: byOrigin(walk("A", "B", 100), walk("A", "C", 100))
+    });
+    const [listed, reversed] = [["B", "C"], ["C", "B"]].map(to => departAfter.plan(["A"], to, TUESDAY, 900).map(legsOf));
+
+    expect(listed).toHaveLength(1);
+    expect(reversed).toEqual(listed);
+  });
+
   it("returns nothing for stations the feed does not have", async () => {
     const { departAfter } = await queries(overrides);
 
