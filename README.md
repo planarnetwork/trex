@@ -94,7 +94,6 @@ const range = new RangeQuery(new Trex(data), new JourneyFactory(data));
 const results = range.plan(["TBW"], ["NRW"], date, 9 * 3600, 11 * 3600);
 
 results.forEach(journey => console.log(journeyToString(journey)));
-// 09:11:00, 12:47:00, TBW-CHX-LST-NRW
 // 09:19:00, 12:47:00, TBW-LBG-LST-NRW
 // 10:09:00, 13:18:00, TBW-LBG-SRA-NRW
 // 10:19:00, 13:46:00, TBW-LBG-LST-NRW
