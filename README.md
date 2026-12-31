@@ -10,7 +10,7 @@ C++ project.
 Additional features not in the paper implementation:
  - Calendars are checked to ensure services are running on the planned date, with the trains of the day
    before which are still running after midnight
- - The origin and destination may be a set of stations
+ - The origin and destination may be [sets of stations](#sets-of-stations)
  - Interchange time at each station is applied
  - Pickup / set down marker of stop times are obeyed
  - Footpaths from `transfers.txt` can be used, including ones which lead on from each other
@@ -101,6 +101,14 @@ results.forEach(journey => console.log(journeyToString(journey)));
 
 A journey walked all the way can set off at any time, so a range query does not list it.
 
+### Sets of stations
+
+Either query answers a set of origins and destinations with the best journeys from any of the one to any of
+the other, each naming the stations it uses. A journey does not walk from one origin to another or from
+one destination to another, a train which calls at several origins is boarded at the last, and a station
+in both sets is not a destination. For the best journeys to each of several stations, plan once for each
+and join the results.
+
 ### Journeys
 
 Journeys are in the form [connection-scan-algorithm](https://github.com/planarnetwork/connection-scan-algorithm)
@@ -164,7 +172,8 @@ queries after 05:00 with a journey or none in either:
 | any other difference | 0 |
 
 Where T-REX has fewer trains, CSA has fewer legs: it counts a footpath as a leg like a train. CSA
-also gives one journey for each destination, where T-REX returns one for each number of trains.
+3.1.0 also gives a journey for each destination, the best of which is compared, where T-REX returns one for
+each number of trains.
 
 Between midnight and 05:00 (`--night`) every arrival is the same too, over 3067 queries, 238 of them
 with fewer trains. With the trains of the day before included as well (`--night --previous-day`), 183
