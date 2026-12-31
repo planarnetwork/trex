@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isTransfer } from "../../../src/journey/Journey.js";
+import { PICK_UP } from "../../../src/trex/Timetable.js";
 import { TrexAlgorithm } from "../../../src/trex/TrexAlgorithm.js";
 import { problemWith } from "../../valid.js";
 import { random, randomFeed } from "../random.js";
@@ -30,7 +31,58 @@ const algorithm = ({ data }: Awaited<ReturnType<typeof queries>>) => new TrexAlg
 const times = (results: { departure?: number, arrival: number, trips: number }[]) =>
   results.map(r => [r.departure ?? 0, r.arrival, r.trips]);
 
+type Times = { departure?: number, arrival: number, trips: number };
+
+/** The results no other beats on departure, arrival and number of trips, as times in no particular order. */
+const unbeaten = (results: Times[]) => {
+  const all = times(results);
+  const beats = (a: number[], b: number[]) => a[0] >= b[0] && a[1] <= b[1] && a[2] <= b[2];
+
+  return [...new Set(all.filter(a => !all.some(b => beats(b, a) && !beats(a, b))).map(String))].sort();
+};
+
 describe("TrexAlgorithm", () => {
+
+  it("answers a set with the best of its pairs, however it is listed, boarding at the last origin", async () => {
+    let found = 0;
+
+    for await (const { trex, origins, destinations, time } of randomQueries(8, 60)) {
+      const stations = (s: number) => trex.data.gtfs.stopTable.indexOf(`S${s}`);
+      const [from, to] = [[...new Set(origins)].map(stations), [...new Set(destinations)].map(stations)];
+      const single = algorithm(trex);
+      const departAfter = single.departAfter(from, to, time);
+      const range = single.range(from, to, time, time + 3 * HOUR);
+      const pairs = from.flatMap(o => to.map(d => [o, d]));
+      const walk = Math.min(...pairs.flatMap(([o, d]) => single.departAfter([o], [d], time)
+        .filter(r => r.trips === 0).map(r => r.arrival - time)));
+
+      expect(unbeaten(departAfter)).toEqual(unbeaten(pairs.flatMap(([o, d]) => single.departAfter([o], [d], time))));
+      // the pairs' journeys of the rest of the day, since one leaving after the window can beat one in
+      // it, without those a walk between another pair beats
+      const later = unbeaten(pairs
+        .flatMap(([o, d]) => single.range([o], [d], time, 48 * HOUR))
+        .filter(r => r.arrival < r.departure + walk));
+      expect(unbeaten(range)).toEqual(later.filter(r => Number(r.split(",")[0]) <= time + 3 * HOUR));
+      expect(single.departAfter([...from].reverse(), [...to].reverse(), time)).toEqual(departAfter);
+      expect(single.range([...from].reverse(), [...to].reverse(), time, time + 3 * HOUR)).toEqual(range);
+
+      for (const { connections } of [...departAfter, ...range]) {
+        const { eventStation, eventFlags } = trex.data.timetable;
+
+        for (const connection of connections) {
+          if ("board" in connection) {
+            for (let e = connection.board + 1; e < connection.alight; e++) {
+              expect((eventFlags[e] & PICK_UP) !== 0 && from.includes(eventStation[e])).toBe(false);
+            }
+          }
+        }
+      }
+
+      found += departAfter.length + range.length;
+    }
+
+    expect(found).toBeGreaterThan(500);
+  });
 
   it("finds the arrivals of Trip-Based routing", async () => {
     let found = 0;

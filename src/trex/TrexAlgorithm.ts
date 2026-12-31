@@ -5,7 +5,7 @@ import type { Overlays } from "./Overlays.js";
 import { COLUMNS, ReachedTable } from "./ReachedTable.js";
 import { CellSegments, Segments } from "./Segments.js";
 import { TargetSearch } from "./TargetSearch.js";
-import { earliestTrip, type Timetable } from "./Timetable.js";
+import { earliestTrip, PICK_UP, type Timetable } from "./Timetable.js";
 import { packTarget } from "./Transfers.js";
 
 /** A boarding's key for sorting is its departure above its number, so this exceeds the number of boardings. */
@@ -15,6 +15,9 @@ const BOARDINGS = 2 ** 24;
  * T-REX queries: Trip-Based routing that follows, from each cell, only the transfers ranked high
  * enough to matter there. Both queries give every journey that no other beats on arrival and number
  * of trips, and the range query on departure too.
+ *
+ * Both take the sets as places: a journey does not walk from one origin to another or from one
+ * destination to another, and a trip which calls at several origins is boarded at the last.
  *
  * With no levels in the overlays this is Trip-Based routing.
  */
@@ -98,12 +101,14 @@ export class TrexAlgorithm {
   }
 
   private start(origins: number[], destinations: number[]): void {
-    this.origins = origins;
+    // in one order however they are listed, so that a tie between journeys goes the same way
+    this.origins = [...origins].sort((a, b) => a - b);
+    destinations = [...destinations].sort((a, b) => a - b);
     this.results = [];
     this.reached.clear();
     this.bestWithin.fill(NEVER);
     this.targets.aimAt(destinations);
-    this.queue.between(origins, destinations);
+    this.queue.between(this.origins, destinations);
     this.boardingTrip.length = this.boardingPosition.length = this.boardingDeparture.length = 0;
   }
 
@@ -125,27 +130,41 @@ export class TrexAlgorithm {
     return best;
   }
 
+  /**
+   * The stations a journey can board its first trip at, each with how long after setting off: the
+   * origins at once, and those walked to from them by the shortest of the walks. A walk to another
+   * origin is never one, as nothing is sooner than being there.
+   */
+  private startingStations(): Map<number, number> {
+    const { walkStart, walkTo, walkDuration, change } = this.timetable;
+    const starts = new Map(this.origins.map(origin => [origin, 0]));
+
+    for (const origin of this.origins) {
+      for (let w = walkStart[origin]; w < walkStart[origin + 1]; w++) {
+        const station = walkTo[w];
+        const walking = walkDuration[w] + change[station];
+
+        if (walking < (starts.get(station) ?? NEVER)) {
+          starts.set(station, walking);
+        }
+      }
+    }
+
+    return starts;
+  }
+
   /** The first trip of each line that can be caught at an origin, or after walking from one. */
   private collectEarliest(time: number): void {
-    const { walkStart, walkTo, walkDuration, change } = this.timetable;
-    const collect = (station: number, ready: number) => {
-      const t = this.timetable;
+    const t = this.timetable;
 
+    for (const [station, walking] of this.startingStations()) {
       for (let k = t.boardingStart[station], end = t.boardingStart[station + 1]; k < end; k++) {
         const position = t.boardingPosition[k];
-        const trip = earliestTrip(t, t.boardingLine[k], position, ready);
+        const trip = earliestTrip(t, t.boardingLine[k], position, time + walking);
 
         if (trip >= 0) {
           this.addBoarding(trip, position, time);
         }
-      }
-    };
-
-    for (const origin of this.origins) {
-      collect(origin, time);
-
-      for (let w = walkStart[origin]; w < walkStart[origin + 1]; w++) {
-        collect(walkTo[w], time + walkDuration[w] + change[walkTo[w]]);
       }
     }
   }
@@ -155,18 +174,11 @@ export class TrexAlgorithm {
    * off for it, and the first of each line after that, which counts as setting off at `to + 1`.
    */
   private collectBetween(from: number, to: number): void {
-    const { walkStart, walkTo, walkDuration, change, boardingStart, boardingLine, boardingPosition } = this.timetable;
-    const collect = (station: number, walking: number) => {
+    const { boardingStart, boardingLine, boardingPosition } = this.timetable;
+
+    for (const [station, walking] of this.startingStations()) {
       for (let k = boardingStart[station]; k < boardingStart[station + 1]; k++) {
         this.collectLine(boardingLine[k], boardingPosition[k], from, to, walking);
-      }
-    };
-
-    for (const origin of this.origins) {
-      collect(origin, 0);
-
-      for (let w = walkStart[origin]; w < walkStart[origin + 1]; w++) {
-        collect(walkTo[w], walkDuration[w] + change[walkTo[w]]);
       }
     }
   }
@@ -354,11 +366,12 @@ export class TrexAlgorithm {
     let event = alight;
 
     for (;;) {
-      const board = boarding[s];
+      const first = parent[s] < 0;
+      const board = first ? this.lastOrigin(boarding[s], event) : boarding[s];
       connections.push({ board, alight: event });
       s = parent[s];
 
-      if (s < 0) {
+      if (first) {
         const walk = this.firstWalk(board, departure);
 
         if (walk >= 0) {
@@ -376,13 +389,26 @@ export class TrexAlgorithm {
     }
   }
 
-  /** The walk that begins a journey boarding at `board`, or -1 where it can be boarded at an origin. */
+  /** Where to board a journey's first trip: the last origin it picks up at before `alight`, else `board`. */
+  private lastOrigin(board: number, alight: number): number {
+    const { eventFlags, eventStation } = this.timetable;
+
+    for (let e = alight - 1; e > board; e--) {
+      if (eventFlags[e] & PICK_UP && this.origins.includes(eventStation[e])) {
+        return e;
+      }
+    }
+
+    return board;
+  }
+
+  /** The walk that begins a journey boarding at `board`, or -1 where that is at an origin. */
   private firstWalk(board: number, departure: number): number {
     const t = this.timetable;
     const station = t.eventStation[board];
     const leaves = t.eventDeparture[board];
 
-    if (this.origins.includes(station) && leaves >= departure) {
+    if (this.origins.includes(station)) {
       return -1;
     }
 

@@ -6,7 +6,7 @@ import type { Trex } from "./Trex.js";
 
 /**
  * Searches for the journeys between a set of origins and destinations that leave at or after a time:
- * those no other beats on both arrival and number of trips.
+ * from any origin to any destination, those no other beats on both arrival and number of trips.
  */
 export class DepartAfterQuery {
 

@@ -44,6 +44,33 @@ describe("DepartAfterQuery", () => {
     expect(departAfter.plan(["NRW"], ["LST", "DIS"], TUESDAY, 900).map(legsOf)).toEqual([["first:NRW-DIS"]]);
   });
 
+  it("boards a trip which calls at several origins at the last of them, however they are listed", async () => {
+    const { departAfter, range } = await queries({ trips: [trip("1", [st("A", 1000), st("B", 1100), st("C", 2000)])] });
+
+    for (const origins of [["A", "B"], ["B", "A"]]) {
+      expect(departAfter.plan(origins, ["C"], TUESDAY, 900).map(legsOf)).toEqual([["1:B-C"]]);
+      expect(range.plan(origins, ["C"], TUESDAY).map(legsOf)).toEqual([["1:B-C"]]);
+    }
+  });
+
+  it("boards at the last origin rather than walk to the trip before it", async () => {
+    const { departAfter } = await queries({
+      trips: [trip("1", [st("S", 1000), st("B", 1100), st("C", 2000)])],
+      transfers: byOrigin(walk("A", "S", 60))
+    });
+
+    expect(departAfter.plan(["A", "B"], ["C"], TUESDAY, 900).map(legsOf)).toEqual([["1:B-C"]]);
+  });
+
+  it("walks to a station outside the origins from the nearest of them", async () => {
+    const { departAfter } = await queries({
+      trips: [trip("1", [st("S", 1000), st("C", 2000)])],
+      transfers: byOrigin(walk("A", "B", 100), walk("A", "S", 400), walk("B", "S", 200))
+    });
+
+    expect(departAfter.plan(["A", "B"], ["C"], TUESDAY, 500).map(legsOf)).toEqual([["walk:B-S", "1:S-C"]]);
+  });
+
   it("returns nothing for stations the feed does not have", async () => {
     const { departAfter } = await queries(overrides);
 
