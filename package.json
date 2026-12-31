@@ -44,7 +44,7 @@
     "lint": "biome lint src/ test/",
     "int": "tsx ./test/integration.ts",
     "perf": "tsx ./test/performance.ts",
-    "compare": "tsx ./test/compare.ts"
+    "compare": "tsx ./test/compare.mts"
   },
   "keywords": [
     "Journey",
