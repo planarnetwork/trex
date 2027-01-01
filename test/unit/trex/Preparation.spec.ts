@@ -1,6 +1,6 @@
 import path from "node:path";
 import { Worker } from "node:worker_threads";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadPreparation, prepare, savePreparation } from "../../../src/trex/Preparation.js";
 import { randomFeed } from "../random.js";
 import { gtfsOf, TUESDAY } from "../util.js";
@@ -16,6 +16,26 @@ describe("prepare", () => {
     const parallel = await prepare(gtfs, TUESDAY, { threads: 3, createWorker });
 
     expect(savePreparation(parallel)).toEqual(savePreparation(single));
+  }, 30000);
+
+  it("gives the same result on workers which cannot share memory", async () => {
+    const single = await prepare(gtfs, TUESDAY);
+    const unshare = "data:text/javascript,delete globalThis.SharedArrayBuffer";
+    const isolated = () => new Worker(path.resolve("src/trex/worker.ts"), { execArgv: ["--import", "tsx", "--import", unshare] });
+    vi.stubGlobal("SharedArrayBuffer", undefined);
+    vi.resetModules();
+
+    try {
+      const unshared = await import("../../../src/trex/Preparation.js");
+      const parallel = await unshared.prepare(gtfs, TUESDAY, { threads: 3, createWorker: isolated });
+
+      expect(parallel.rank.buffer).toBeInstanceOf(ArrayBuffer);
+      expect(unshared.savePreparation(parallel)).toEqual(savePreparation(single));
+    }
+    finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
   }, 30000);
 
   it("loads what it saved", async () => {

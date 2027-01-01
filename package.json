@@ -12,6 +12,7 @@
       "require": "./dist/cjs/index.js"
     },
     "./worker": {
+      "browser": "./dist/esm/trex/webWorker.js",
       "types": "./dist/esm/trex/worker.d.ts",
       "import": "./dist/esm/trex/worker.js",
       "require": "./dist/cjs/trex/worker.js"
@@ -23,7 +24,8 @@
   ],
   "sideEffects": [
     "./dist/esm/trex/worker.js",
-    "./dist/cjs/trex/worker.js"
+    "./dist/cjs/trex/worker.js",
+    "./dist/esm/trex/webWorker.js"
   ],
   "engines": {
     "node": ">=22"
@@ -69,6 +71,6 @@
     "vitest": "^5.0.0"
   },
   "dependencies": {
-    "@gb-transit/gtfs-loader": "^1.7.0"
+    "@gb-transit/gtfs-loader": "^1.8.0"
   }
 }

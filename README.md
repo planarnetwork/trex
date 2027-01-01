@@ -17,7 +17,7 @@ Additional features not in the paper implementation:
  - Journeys are planned between stations, and the platforms are retained for display
  - A vehicle that carries on as another service is planned as one trip rather than a change
  - Range queries, and multi-criteria journey filtering
- - Preparation on worker threads, which can be saved and loaded
+ - Preparation on worker threads or web workers, which can be saved and loaded
 
 ## Usage
 
@@ -126,6 +126,30 @@ A preparation is for one date, and a query for any other throws. It holds:
 It does not hold the trips of the following day: a journey late in the evening does not carry on to
 the next morning's trains. Pass `previousDay: false` to `prepare` to leave out yesterday's trips.
 
+## In a browser
+
+The package runs on a page with no polyfills. A bundler resolves `trex-planner/worker` to a web
+worker, so give preparation one of your own which imports it:
+
+```javascript
+// prepare.worker.js
+import "trex-planner/worker";
+
+// where the queries run, which for a feed of any size should itself be a web worker
+import { loadGTFSFromUrl, prepare, toGtfsData } from "trex-planner";
+
+const gtfs = toGtfsData(await loadGTFSFromUrl("gtfs.zip"));
+const data = await prepare(gtfs, date, {
+  threads: Math.min(8, navigator.hardwareConcurrency),
+  createWorker: () => new Worker(new URL("./prepare.worker.js", import.meta.url), { type: "module" })
+});
+```
+
+A page which is [cross-origin isolated](https://developer.mozilla.org/en-US/docs/Web/API/Window/crossOriginIsolated)
+has `SharedArrayBuffer`, and its workers read the timetable where it is. Any other page posts each
+worker a copy and gives it a fixed share of the work, which costs some memory and no special headers.
+The preparation is the same either way, byte for byte.
+
 ## How it works
 
 Preparation is in four steps:
@@ -150,7 +174,8 @@ it has one. Those are the codes queries are made with.
 
 As in connection-scan-algorithm, a `transfers.txt` row from a stop back to itself is the interchange
 time at that station, a row between two stations is a footpath, a footpath is charged the
-interchange time at both ends, and the hours of a footpath are not read. A journey's own departure
+interchange time at both ends, and the hours of a footpath are not read. A footpath is used only on the
+dates `transfers.txt` allows, by the date prepared for even after midnight. A journey's own departure
 and arrival times count the footpath's duration and not the interchange time at the station walked
 from, so a journey ending on foot may be listed as arriving a few minutes before one on a train which
 is in fact as quick.
