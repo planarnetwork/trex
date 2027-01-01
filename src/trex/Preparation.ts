@@ -1,11 +1,10 @@
 import type { DateNumber } from "@gb-transit/gtfs-loader";
-import type { Worker } from "node:worker_threads";
 import type { GtfsData } from "../gtfs/GtfsLoader.js";
 import { dateNumber } from "../query/dates.js";
 import { uint32, int32, uint8 } from "./memory.js";
 import { buildOverlays, type Overlays } from "./Overlays.js";
 import { partition } from "./Partition.js";
-import { Pool } from "./Pool.js";
+import { Pool, type PreparationWorker } from "./Pool.js";
 import { buildTimetable, type Timetable } from "./Timetable.js";
 import type { Transfers } from "./Transfers.js";
 
@@ -18,8 +17,8 @@ export interface PrepareOptions {
   previousDay?: boolean;
   /** the number of workers to prepare with. More than one needs createWorker */
   threads?: number;
-  /** starts a worker: `() => new Worker(require.resolve("trex-planner/worker"))` */
-  createWorker?: () => Worker;
+  /** starts a worker: `() => new Worker(require.resolve("trex-planner/worker"))` in Node */
+  createWorker?: () => PreparationWorker;
 }
 
 /** Everything queries need for one date. */

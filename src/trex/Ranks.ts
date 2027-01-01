@@ -17,7 +17,7 @@ export function borderEvents(timetable: Timetable, cell: Int32Array, level: numb
 }
 
 /** For each event the first later one on its trip in another cell on `level` than it, or the end of the trip. */
-export function successors(timetable: Timetable, cell: Int32Array, level: number): Int32Array<SharedArrayBuffer> {
+export function successors(timetable: Timetable, cell: Int32Array, level: number): Int32Array {
   const { events, eventTrip, eventStation, tripEvent } = timetable;
   const successor = int32(events);
 

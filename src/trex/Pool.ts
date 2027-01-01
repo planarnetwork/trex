@@ -1,6 +1,4 @@
-import { once } from "node:events";
-import type { Worker } from "node:worker_threads";
-import { int32, IntList, uint8 } from "./memory.js";
+import { canShareMemory, int32, int32From, IntList, uint8 } from "./memory.js";
 import { borderEvents, type LevelTransfers, levelTransfers, RankSearch, successors } from "./Ranks.js";
 import type { Timetable } from "./Timetable.js";
 import { joinTransfers, TransferBuilder, type Transfers } from "./Transfers.js";
@@ -8,16 +6,38 @@ import { joinTransfers, TransferBuilder, type Transfers } from "./Transfers.js";
 const TRIPS_PER_CHUNK = 256;
 const SEARCHES_PER_CHUNK = 64;
 
-export interface TransferJob {
+/** What preparation needs of a worker: a Node `Worker` from `worker_threads`, or a web `Worker`. */
+export type PreparationWorker = {
+  postMessage(job: unknown): void;
+  terminate(): unknown;
+} & ({
+  once(event: string, listener: (value: unknown) => void): unknown;
+  off(event: string, listener: (value: unknown) => void): unknown;
+} | {
+  addEventListener(type: string, listener: (event: Event) => void): void;
+  removeEventListener(type: string, listener: (event: Event) => void): void;
+});
+
+/** The chunks a job takes: those numbered `next`, `next + stride` and so on, claimed one at a time. */
+interface Claims {
+  next: Int32Array;
+  stride: number;
+}
+
+export interface TransferJob extends Claims {
   kind: "transfers";
   timetable: Timetable;
   counts: Int32Array;
-  next: Int32Array;
 }
 
-export type TransferResult = [chunk: number, boardings: Int32Array<ArrayBuffer>][];
+export type TransferChunks = [chunk: number, boardings: Int32Array<ArrayBuffer>][];
 
-export interface RankJob {
+interface TransferReply {
+  chunks: TransferChunks;
+  counts: Int32Array;
+}
+
+export interface RankJob extends Claims {
   kind: "ranks";
   timetable: Timetable;
   transfers: LevelTransfers;
@@ -26,18 +46,17 @@ export interface RankJob {
   rank: Uint8Array;
   events: Int32Array;
   level: number;
-  next: Int32Array;
 }
 
 export type Job = TransferJob | RankJob;
 
-export function buildTransferChunks({ timetable, counts, next }: TransferJob): TransferResult {
+export function buildTransferChunks({ timetable, counts, next, stride }: TransferJob): TransferChunks {
   const builder = new TransferBuilder(timetable);
   const out = new IntList();
-  const chunks: TransferResult = [];
+  const chunks: TransferChunks = [];
 
   for (;;) {
-    const chunk = Atomics.add(next, 0, 1);
+    const chunk = Atomics.add(next, 0, stride);
     const first = chunk * TRIPS_PER_CHUNK;
 
     if (first >= timetable.trips) {
@@ -54,11 +73,12 @@ export function buildTransferChunks({ timetable, counts, next }: TransferJob): T
   }
 }
 
-export function searchRankChunks({ timetable, events, level, transfers, successor, cell, rank, next }: RankJob): void {
+export function searchRankChunks(job: RankJob): void {
+  const { timetable, events, level, transfers, successor, cell, rank, next, stride } = job;
   const search = new RankSearch(timetable, cell, rank);
 
   for (;;) {
-    const first = Atomics.add(next, 0, SEARCHES_PER_CHUNK);
+    const first = Atomics.add(next, 0, stride) * SEARCHES_PER_CHUNK;
 
     if (first >= events.length) {
       return;
@@ -70,14 +90,57 @@ export function searchRankChunks({ timetable, events, level, transfers, successo
   }
 }
 
-/** Runs the two slow steps of preparation on this thread, or on workers sharing the timetable. */
+/**
+ * Does a job in a worker: what to reply, and the buffers to hand over rather than copy. Without
+ * shared memory the reply is all the caller sees of what was written.
+ */
+export function runJob(job: Job): [reply: unknown, transfer: ArrayBuffer[]] {
+  if (job.kind === "transfers") {
+    const chunks = buildTransferChunks(job);
+    const transfer = chunks.map(([, boardings]) => boardings.buffer);
+    const reply: TransferReply = { chunks, counts: job.counts };
+
+    return [reply, canShareMemory ? transfer : [...transfer, job.counts.buffer as ArrayBuffer]];
+  }
+
+  searchRankChunks(job);
+
+  return [job.rank, canShareMemory ? [] : [job.rank.buffer as ArrayBuffer]];
+}
+
+function replyFrom(worker: PreparationWorker): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    if ("once" in worker) {
+      const answered = (reply: unknown) => {
+        worker.off("error", reject);
+        resolve(reply);
+      };
+      worker.once("message", answered);
+      worker.once("error", reject);
+    }
+    else {
+      const answered = (event: Event) => {
+        worker.removeEventListener("message", answered);
+        worker.removeEventListener("error", failed);
+        resolve((event as MessageEvent).data);
+      };
+      const failed = (event: Event) => {
+        reject(new Error((event as ErrorEvent).message || "A preparation worker failed"));
+      };
+      worker.addEventListener("message", answered);
+      worker.addEventListener("error", failed);
+    }
+  });
+}
+
+/** Runs the two slow steps of preparation on this thread, or on workers. */
 export class Pool {
-  private readonly workers: Worker[] = [];
+  private readonly workers: PreparationWorker[] = [];
 
   constructor(
     private readonly timetable: Timetable,
     threads: number,
-    createWorker?: () => Worker
+    createWorker?: () => PreparationWorker
   ) {
     if (threads > 1) {
       if (createWorker === undefined) {
@@ -96,15 +159,34 @@ export class Pool {
 
   public async transfers(): Promise<Transfers> {
     const { timetable } = this;
-    const job: TransferJob = { kind: "transfers", timetable, counts: int32(timetable.events), next: int32(1) };
-    const results = this.workers.length > 0 ? await this.broadcast<TransferResult>(job) : [buildTransferChunks(job)];
-    const chunks = results.flat().sort(([a], [b]) => a - b);
+    const job: TransferJob = {
+      kind: "transfers", timetable, counts: int32(timetable.events), next: int32(1), stride: 1
+    };
+    let found: TransferChunks;
 
-    return joinTransfers(timetable, job.counts, chunks.map(([, boardings]) => boardings));
+    if (this.workers.length > 0) {
+      const replies = await this.broadcast<TransferReply>(job);
+      found = replies.flatMap(reply => reply.chunks);
+
+      if (!canShareMemory) {
+        for (const { counts } of replies) {
+          for (let e = 0; e < counts.length; e++) {
+            job.counts[e] += counts[e];
+          }
+        }
+      }
+    }
+    else {
+      found = buildTransferChunks(job);
+    }
+
+    found.sort(([a], [b]) => a - b);
+
+    return joinTransfers(timetable, job.counts, found.map(([, boardings]) => boardings));
   }
 
   /** The rank of each transfer: the lowest level at which it is not needed to cross its cell. */
-  public async ranks(transfers: Transfers, cell: Int32Array, levels: number): Promise<Uint8Array<SharedArrayBuffer>> {
+  public async ranks(transfers: Transfers, cell: Int32Array, levels: number): Promise<Uint8Array> {
     const { timetable } = this;
     const count = transfers.target.length;
     let followed: LevelTransfers = { ...transfers, id: int32(count) };
@@ -133,11 +215,21 @@ export class Pool {
         rank,
         events,
         level,
-        next: int32(1)
+        next: int32(1),
+        stride: 1
       };
 
       if (this.workers.length > 0) {
-        await this.broadcast(job);
+        const replies = await this.broadcast<Uint8Array>(job);
+
+        // a search only raises ranks, and a level's are higher than those before it
+        if (!canShareMemory) {
+          for (const reply of replies) {
+            for (let x = 0; x < count; x++) {
+              rank[x] = Math.max(rank[x], reply[x]);
+            }
+          }
+        }
       }
       else {
         searchRankChunks(job);
@@ -147,13 +239,18 @@ export class Pool {
     return rank;
   }
 
+  /**
+   * Gives every worker the job and waits for their replies. With shared memory they claim chunks from
+   * one counter. Without it each has a copy of the job, so takes every nth chunk.
+   */
   private broadcast<R>(job: Job): Promise<R[]> {
-    return Promise.all(this.workers.map(async worker => {
-      const reply = once(worker, "message");
-      worker.postMessage(job);
-      const [result] = await reply;
+    const stride = this.workers.length;
 
-      return result as R;
+    return Promise.all(this.workers.map(async (worker, i) => {
+      const reply = replyFrom(worker);
+      worker.postMessage(canShareMemory ? job : { ...job, next: int32From([i]), stride });
+
+      return await reply as R;
     }));
   }
 }

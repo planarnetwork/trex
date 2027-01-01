@@ -20,4 +20,5 @@ export * from "./query/RangeQuery.js";
 export * from "./query/Trex.js";
 
 export { loadPreparation, prepare, type PrepareOptions, savePreparation, type TrexData } from "./trex/Preparation.js";
+export type { PreparationWorker } from "./trex/Pool.js";
 export * from "./trex/TrexAlgorithm.js";

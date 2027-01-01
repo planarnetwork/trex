@@ -18,7 +18,7 @@ interface Layout {
   vertexOf: Int32Array;
 }
 
-export function partition(timetable: Timetable, positions: Position[], levels: number, imbalance: number): Int32Array<SharedArrayBuffer> {
+export function partition(timetable: Timetable, positions: Position[], levels: number, imbalance: number): Int32Array {
   const layout = buildLayout(timetable, positions);
   const vertexCell = new Int32Array(layout.weight.length);
   const local = new Int32Array(layout.weight.length).fill(-1);

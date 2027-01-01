@@ -1,13 +1,20 @@
 /** Later than any time, and small enough that sums of times stay machine integers. */
 export const NEVER = 0x3fffffff;
 
-/** Arrays over shared memory, so that workers read them without a copy. */
-export const int32 = (length: number) => new Int32Array(new SharedArrayBuffer(length * 4));
-export const uint32 = (length: number) => new Uint32Array(new SharedArrayBuffer(length * 4));
-export const uint16 = (length: number) => new Uint16Array(new SharedArrayBuffer(length * 2));
-export const uint8 = (length: number) => new Uint8Array(new SharedArrayBuffer(length));
+/**
+ * Whether workers can read the arrays without a copy. A browser allows that only on a cross-origin
+ * isolated page; elsewhere each worker is posted a copy.
+ */
+export const canShareMemory = typeof SharedArrayBuffer !== "undefined";
 
-export function int32From(values: ArrayLike<number>): Int32Array<SharedArrayBuffer> {
+const allocate = (bytes: number) => canShareMemory ? new SharedArrayBuffer(bytes) : new ArrayBuffer(bytes);
+
+export const int32 = (length: number) => new Int32Array(allocate(length * 4));
+export const uint32 = (length: number) => new Uint32Array(allocate(length * 4));
+export const uint16 = (length: number) => new Uint16Array(allocate(length * 2));
+export const uint8 = (length: number) => new Uint8Array(allocate(length));
+
+export function int32From(values: ArrayLike<number>): Int32Array {
   const array = int32(values.length);
   array.set(values);
 
