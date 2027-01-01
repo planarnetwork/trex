@@ -1,6 +1,6 @@
 {
   "name": "trex-planner",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "T-REX journey planner for GTFS timetables",
   "main": "./dist/cjs/index.js",
   "types": "./dist/esm/index.d.ts",
