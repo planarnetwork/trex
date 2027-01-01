@@ -150,7 +150,8 @@ it has one. Those are the codes queries are made with.
 
 As in connection-scan-algorithm, a `transfers.txt` row from a stop back to itself is the interchange
 time at that station, a row between two stations is a footpath, a footpath is charged the
-interchange time at both ends, and the hours of a footpath are not read. A journey's own departure
+interchange time at both ends, and the hours of a footpath are not read. A footpath is used only on the
+dates `transfers.txt` allows, by the date prepared for even after midnight. A journey's own departure
 and arrival times count the footpath's duration and not the interchange time at the station walked
 from, so a journey ending on foot may be listed as arriving a few minutes before one on a train which
 is in fact as quick.

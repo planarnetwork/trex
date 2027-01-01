@@ -1,3 +1,4 @@
+import { type DateNumber, isTransferOpen } from "@gb-transit/gtfs-loader";
 import type { GtfsData } from "../gtfs/GtfsLoader.js";
 import type { Transfer } from "../journey/Journey.js";
 import { int32, int32From } from "./memory.js";
@@ -24,11 +25,15 @@ export interface Walks {
   intoWalk: Int32Array;
 }
 
-export function buildWalks({ transfers, interchange, stopTable }: GtfsData): Walks {
+export function buildWalks({ transfers, interchange, stopTable }: GtfsData, date?: DateNumber): Walks {
   const stations = stopTable.size;
   const edges: { to: number, cost: number, footpath: number }[][] = Array.from({ length: stations }, () => []);
 
   transfers.forEach((transfer: Transfer, footpath) => {
+    if (date !== undefined && !isTransferOpen(transfer, date)) {
+      return;
+    }
+
     const from = stopTable.indexOf(transfer.origin);
 
     edges[from].push({ to: stopTable.indexOf(transfer.destination), cost: interchange[from] + transfer.duration, footpath });

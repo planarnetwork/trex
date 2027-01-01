@@ -66,7 +66,7 @@ export function buildTimetable(gtfs: GtfsData, date: DateNumber, previousDay = t
     instances.push(...running(gtfs, addDays(date, -1), -DAY));
   }
 
-  return layOut(gtfs, groupLines(gtfs, instances));
+  return layOut(gtfs, groupLines(gtfs, instances), date);
 }
 
 function running({ trips, calls }: GtfsData, date: DateNumber, shift: number): Instance[] {
@@ -132,7 +132,7 @@ function flagsOf(gtfs: GtfsData, source: number, position: number): number {
   return (call.pickUp && position < trip.length - 1 ? PICK_UP : 0) | (call.dropOff && position > 0 ? SET_DOWN : 0);
 }
 
-function layOut(gtfs: GtfsData, lines: Instance[][]): Timetable {
+function layOut(gtfs: GtfsData, lines: Instance[][], date: DateNumber): Timetable {
   const { calls, callStations, stopTable } = gtfs;
   const stations = stopTable.size;
   let trips = 0;
@@ -242,7 +242,7 @@ function layOut(gtfs: GtfsData, lines: Instance[][]): Timetable {
     boardingStart,
     boardingLine,
     boardingPosition,
-    ...buildWalks(gtfs)
+    ...buildWalks(gtfs, date)
   };
 }
 
